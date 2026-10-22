@@ -41,7 +41,6 @@ class AssetMover:
             result = self.dest.upload_asset(
                 data,
                 filename=asset["originalFileName"],
-                device_asset_id=f"album-mover-{asset_id}",
                 file_created_at=asset["fileCreatedAt"],
                 file_modified_at=asset["fileModifiedAt"],
             )
@@ -102,6 +101,4 @@ class AssetMover:
             return False
         if info.get("isTrashed") is not False:
             return False
-        album = self.dest.get_album(dest_album_id)
-        member_ids = {a["id"] for a in album.get("assets", [])}
-        return dest_asset_id in member_ids
+        return self.dest.album_contains(dest_album_id, dest_asset_id)

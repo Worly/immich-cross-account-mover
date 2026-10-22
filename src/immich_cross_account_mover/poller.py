@@ -29,8 +29,7 @@ class Poller:
     def run_once(self) -> None:
         for source_id, dest_id in self.resolve_mappings():
             try:
-                album = self.source.get_album(source_id)
-                for asset in album.get("assets", []):
+                for asset in self.source.list_album_assets(source_id):
                     try:
                         self.mover.process_asset(asset, dest_id, source_id)
                     except Exception:

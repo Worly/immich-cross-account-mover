@@ -16,13 +16,14 @@ def test_upload_asset_posts_multipart_and_returns_dict():
     result = make_client().upload_asset(
         b"rawbytes",
         filename="IMG.jpg",
-        device_asset_id="album-mover-a1",
         file_created_at="2024-01-01T00:00:00Z",
         file_modified_at="2024-01-01T00:00:00Z",
     )
     assert result == {"id": "b1", "status": "created"}
     body = route.calls.last.request.content
-    assert b"album-mover-a1" in body
+    assert b'name="filename"' in body
+    assert b"deviceAssetId" not in body
+    assert b"deviceId" not in body
     assert b"rawbytes" in body
     assert b"assetData" in body
 

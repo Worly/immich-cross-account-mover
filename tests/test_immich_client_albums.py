@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import respx
 from immich_cross_account_mover.immich_client import ImmichClient
@@ -7,12 +9,50 @@ def make_client():
     return ImmichClient("http://immich/api", "secret", sleep=lambda _: None)
 
 
+def search_response(ids, next_page=None):
+    return httpx.Response(200, json={
+        "albums": {"total": 0, "count": 0, "items": [], "facets": []},
+        "assets": {"items": [{"id": i} for i in ids], "count": len(ids), "facets": [], "nextPage": next_page},
+    })
+
+
 @respx.mock
-def test_get_album_returns_assets():
-    respx.get("http://immich/api/albums/A1").mock(
-        return_value=httpx.Response(200, json={"id": "A1", "assets": [{"id": "x"}]})
+def test_list_album_assets_searches_by_album():
+    route = respx.post("http://immich/api/search/metadata").mock(return_value=search_response(["x", "y"]))
+    assert [a["id"] for a in make_client().list_album_assets("A1")] == ["x", "y"]
+    body = json.loads(route.calls.last.request.content)
+    assert body["albumIds"] == ["A1"]
+    assert body["page"] == 1
+
+
+@respx.mock
+def test_list_album_assets_follows_every_page():
+    route = respx.post("http://immich/api/search/metadata").mock(
+        side_effect=[search_response(["x"], next_page="2"), search_response(["y"])]
     )
-    assert make_client().get_album("A1")["assets"][0]["id"] == "x"
+    assert [a["id"] for a in make_client().list_album_assets("A1")] == ["x", "y"]
+    assert [json.loads(c.request.content)["page"] for c in route.calls] == [1, 2]
+
+
+@respx.mock
+def test_list_album_assets_empty_album():
+    respx.post("http://immich/api/search/metadata").mock(return_value=search_response([]))
+    assert make_client().list_album_assets("A1") == []
+
+
+@respx.mock
+def test_album_contains_true_when_search_finds_asset():
+    route = respx.post("http://immich/api/search/metadata").mock(return_value=search_response(["b1"]))
+    assert make_client().album_contains("D1", "b1") is True
+    body = json.loads(route.calls.last.request.content)
+    assert body["albumIds"] == ["D1"]
+    assert body["id"] == "b1"
+
+
+@respx.mock
+def test_album_contains_false_when_search_is_empty():
+    respx.post("http://immich/api/search/metadata").mock(return_value=search_response([]))
+    assert make_client().album_contains("D1", "b1") is False
 
 
 @respx.mock

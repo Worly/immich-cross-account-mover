@@ -6,6 +6,7 @@ import uuid
 import httpx
 
 _TRANSIENT_STATUS = {429, 500, 502, 503, 504}
+_SEARCH_PAGE_SIZE = 1000
 
 
 class ImmichError(Exception):
@@ -80,6 +81,24 @@ class ImmichClient:
     def get_album(self, album_id: str) -> dict:
         return self._send("GET", f"/albums/{album_id}").json()
 
+    def _search_metadata(self, body: dict) -> dict:
+        return self._send("POST", "/search/metadata", json=body).json()["assets"]
+
+    def list_album_assets(self, album_id: str) -> list[dict]:
+        """Return every non-trashed asset in an album that this account can search."""
+        assets: list[dict] = []
+        page: str | int | None = 1
+        while page is not None:
+            body = {"albumIds": [album_id], "page": int(page), "size": _SEARCH_PAGE_SIZE}
+            result = self._search_metadata(body)
+            assets.extend(result["items"])
+            page = result.get("nextPage")
+        return assets
+
+    def album_contains(self, album_id: str, asset_id: str) -> bool:
+        body = {"albumIds": [album_id], "id": asset_id, "size": 1}
+        return any(item["id"] == asset_id for item in self._search_metadata(body)["items"])
+
     def bulk_upload_check(self, checksum: str) -> dict:
         body = {"assets": [{"id": "check", "checksum": checksum}]}
         data = self._send("POST", "/assets/bulk-upload-check", json=body).json()
@@ -93,14 +112,12 @@ class ImmichClient:
         data: bytes,
         *,
         filename: str,
-        device_asset_id: str,
         file_created_at: str,
         file_modified_at: str,
     ) -> dict:
         files = {"assetData": (filename, data, "application/octet-stream")}
         form = {
-            "deviceAssetId": device_asset_id,
-            "deviceId": "album-mover",
+            "filename": filename,
             "fileCreatedAt": file_created_at,
             "fileModifiedAt": file_modified_at,
         }

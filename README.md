@@ -47,8 +47,10 @@ keeps failing simply stays in its source album — that lingering photo *is* you
   review-only on iOS).
 - **Same-server, two-account model.** Both accounts are expected to live on one Immich server.
   The service uses one base URL and two API keys.
+- **Requires Immich v3.** Album contents are listed with `POST /search/metadata` (filtered by
+  album), which only returns non-trashed assets owned by the API key's account.
 - **API field assumption.** The service reads `checksum`, `originalFileName`, `fileCreatedAt`,
-  and `fileModifiedAt` from each asset returned by `GET /albums/{id}`. These are standard
+  and `fileModifiedAt` from each asset returned by `POST /search/metadata`. These are standard
   fields, but Immich's API evolves — verify them against your server version before trusting it
   with real photos (see [Rollout](#rollout-do-this-before-trusting-real-photos)).
 
@@ -124,7 +126,9 @@ your server.
 
 1. **Verify the API fields** on one of your albums:
    ```bash
-   curl -H "x-api-key: YOUR_KEY" http://YOUR_SERVER:2283/api/albums/ALBUM_ID \
+   curl -H "x-api-key: YOUR_KEY" -H "Content-Type: application/json" \
+     -d '{"albumIds": ["ALBUM_ID"], "size": 5}' \
+     http://YOUR_SERVER:2283/api/search/metadata \
      | python -m json.tool | grep -E 'checksum|originalFileName|fileCreated'
    ```
 2. **Dry run**, single cycle, against a test album:

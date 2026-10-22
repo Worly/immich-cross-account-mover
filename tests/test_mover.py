@@ -28,7 +28,7 @@ def make_clients(dest_asset_id="b1", dup=False, trashed=False, verify_checksum=G
     source.download_original.return_value = DATA
     dest.add_to_album.return_value = {"id": dest_asset_id, "success": True}
     dest.get_asset.return_value = {"id": dest_asset_id, "checksum": verify_checksum, "isTrashed": trashed}
-    dest.get_album.return_value = {"id": "D", "assets": [{"id": dest_asset_id}] if in_album else []}
+    dest.album_contains.return_value = in_album
     source.remove_from_album.return_value = {"id": "a1", "success": True}
     return source, dest
 

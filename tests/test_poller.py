@@ -44,7 +44,7 @@ def test_run_once_processes_each_asset():
     source = MagicMock(); dest = MagicMock(); mover = MagicMock()
     source.resolve_album_id.return_value = "S1"
     dest.resolve_album_id.return_value = "D1"
-    source.get_album.return_value = {"id": "S1", "assets": [{"id": "a1"}, {"id": "a2"}]}
+    source.list_album_assets.return_value = [{"id": "a1"}, {"id": "a2"}]
     poller = Poller(make_config(), source, dest, mover, sleep=lambda _: None)
     poller.run_once()
     assert mover.process_asset.call_count == 2
@@ -55,7 +55,7 @@ def test_run_once_isolates_per_asset_errors():
     source = MagicMock(); dest = MagicMock(); mover = MagicMock()
     source.resolve_album_id.return_value = "S1"
     dest.resolve_album_id.return_value = "D1"
-    source.get_album.return_value = {"id": "S1", "assets": [{"id": "a1"}, {"id": "a2"}]}
+    source.list_album_assets.return_value = [{"id": "a1"}, {"id": "a2"}]
     mover.process_asset.side_effect = [RuntimeError("boom"), True]
     poller = Poller(make_config(), source, dest, mover, sleep=lambda _: None)
     poller.run_once()  # must not raise
@@ -89,7 +89,7 @@ def test_run_once_isolates_per_album_errors():
     )
     source.resolve_album_id.side_effect = ["S1", "S2"]
     dest.resolve_album_id.side_effect = ["D1", "D2"]
-    source.get_album.side_effect = [RuntimeError("boom"), {"id": "S2", "assets": [{"id": "a1"}]}]
+    source.list_album_assets.side_effect = [RuntimeError("boom"), [{"id": "a1"}]]
     poller = Poller(config, source, dest, mover, sleep=lambda _: None)
     poller.run_once()  # must not raise
     mover.process_asset.assert_called_once_with({"id": "a1"}, "D2", "S2")
