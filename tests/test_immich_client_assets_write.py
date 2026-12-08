@@ -1,3 +1,5 @@
+import io
+
 import httpx
 import pytest
 import respx
@@ -14,7 +16,7 @@ def test_upload_asset_posts_multipart_and_returns_dict():
         return_value=httpx.Response(201, json={"id": "b1", "status": "created"})
     )
     result = make_client().upload_asset(
-        b"rawbytes",
+        io.BytesIO(b"rawbytes"),
         filename="IMG.jpg",
         file_created_at="2024-01-01T00:00:00Z",
         file_modified_at="2024-01-01T00:00:00Z",
@@ -26,6 +28,23 @@ def test_upload_asset_posts_multipart_and_returns_dict():
     assert b"deviceId" not in body
     assert b"rawbytes" in body
     assert b"assetData" in body
+
+
+@respx.mock
+def test_upload_asset_retry_resends_whole_file():
+    route = respx.post("http://immich/api/assets").mock(
+        side_effect=[
+            httpx.Response(503),
+            httpx.Response(201, json={"id": "b1", "status": "created"}),
+        ]
+    )
+    make_client().upload_asset(
+        io.BytesIO(b"rawbytes"),
+        filename="IMG.jpg",
+        file_created_at="2024-01-01T00:00:00Z",
+        file_modified_at="2024-01-01T00:00:00Z",
+    )
+    assert b"rawbytes" in route.calls.last.request.read()
 
 
 @respx.mock

@@ -17,6 +17,11 @@ def make_asset(asset_id="a1", checksum=GOOD_CHECKSUM, name="IMG.jpg"):
     }
 
 
+def _fake_download(asset_id, dest):
+    dest.write(DATA)
+    return sha1_base64(DATA)
+
+
 def make_clients(dest_asset_id="b1", dup=False, trashed=False, verify_checksum=GOOD_CHECKSUM, in_album=True):
     source = MagicMock()
     dest = MagicMock()
@@ -25,7 +30,7 @@ def make_clients(dest_asset_id="b1", dup=False, trashed=False, verify_checksum=G
     else:
         dest.bulk_upload_check.return_value = {"action": "accept"}
         dest.upload_asset.return_value = {"id": dest_asset_id, "status": "created"}
-    source.download_original.return_value = DATA
+    source.download_original.side_effect = _fake_download
     dest.add_to_album.return_value = {"id": dest_asset_id, "success": True}
     dest.get_asset.return_value = {"id": dest_asset_id, "checksum": verify_checksum, "isTrashed": trashed}
     dest.album_contains.return_value = in_album
@@ -39,6 +44,17 @@ def test_new_asset_uploads_then_trashes():
     assert mover.process_asset(make_asset(), "D") is True
     dest.upload_asset.assert_called_once()
     source.trash_assets.assert_called_once_with(["a1"])
+
+
+def test_upload_sends_downloaded_original():
+    source, dest = make_clients()
+    uploaded = []
+    dest.upload_asset.side_effect = lambda f, **kw: (
+        f.seek(0), uploaded.append(f.read()), {"id": "b1", "status": "created"}
+    )[-1]
+    mover = AssetMover(source, dest)
+    assert mover.process_asset(make_asset(), "D") is True
+    assert uploaded == [DATA]
 
 
 def test_successful_move_empties_asset_from_source_album():

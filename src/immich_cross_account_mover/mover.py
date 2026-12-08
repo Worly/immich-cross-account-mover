@@ -1,6 +1,5 @@
 import logging
-
-from .immich_client import sha1_base64
+import tempfile
 
 log = logging.getLogger(__name__)
 
@@ -29,21 +28,22 @@ class AssetMover:
                 )
 
         if dest_asset_id is None:
-            # Step 1: transfer the original bytes.
-            data = self.source.download_original(asset_id)
-            actual = sha1_base64(data)
-            if actual != checksum:
-                log.error(
-                    "integrity check failed for %s (%s != %s); leaving on source",
-                    asset_id, actual, checksum,
+            # Step 1: transfer the original bytes via a temp file so memory use
+            # stays flat regardless of asset size.
+            with tempfile.TemporaryFile() as original:
+                actual = self.source.download_original(asset_id, original)
+                if actual != checksum:
+                    log.error(
+                        "integrity check failed for %s (%s != %s); leaving on source",
+                        asset_id, actual, checksum,
+                    )
+                    return False
+                result = self.dest.upload_asset(
+                    original,
+                    filename=asset["originalFileName"],
+                    file_created_at=asset["fileCreatedAt"],
+                    file_modified_at=asset["fileModifiedAt"],
                 )
-                return False
-            result = self.dest.upload_asset(
-                data,
-                filename=asset["originalFileName"],
-                file_created_at=asset["fileCreatedAt"],
-                file_modified_at=asset["fileModifiedAt"],
-            )
             dest_asset_id = result["id"]
             log.info("uploaded %s to dest as %s (%s)", asset_id, dest_asset_id, result.get("status"))
 

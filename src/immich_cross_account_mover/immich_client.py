@@ -2,11 +2,14 @@ import base64
 import hashlib
 import time
 import uuid
+from collections.abc import Callable
+from typing import BinaryIO
 
 import httpx
 
 _TRANSIENT_STATUS = {429, 500, 502, 503, 504}
 _SEARCH_PAGE_SIZE = 1000
+_DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 
 
 class ImmichError(Exception):
@@ -54,22 +57,37 @@ class ImmichClient:
     def __exit__(self, *exc_info):
         self.close()
 
-    def _send(self, method: str, url: str, **kwargs) -> httpx.Response:
+    def _send(
+        self,
+        method: str,
+        url: str,
+        *,
+        before_attempt: Callable[[], None] | None = None,
+        **kwargs,
+    ) -> httpx.Response:
+        def attempt() -> httpx.Response:
+            if before_attempt is not None:
+                before_attempt()
+            return self._client.request(method, url, **kwargs)
+
+        return self._retry(f"{method} {url}", attempt)
+
+    def _retry(self, description: str, attempt: Callable[[], httpx.Response]) -> httpx.Response:
         last_error: Exception | None = None
-        for attempt in range(1, self._max_attempts + 1):
+        for attempt_number in range(1, self._max_attempts + 1):
             try:
-                response = self._client.request(method, url, **kwargs)
+                response = attempt()
             except httpx.TransportError as exc:
                 last_error = exc
             else:
                 if response.status_code not in _TRANSIENT_STATUS:
                     response.raise_for_status()
                     return response
-                last_error = ImmichError(f"{response.status_code} from {method} {url}")
-            if attempt < self._max_attempts:
-                self._sleep(self._backoff_base * (2 ** (attempt - 1)))
+                last_error = ImmichError(f"{response.status_code} from {description}")
+            if attempt_number < self._max_attempts:
+                self._sleep(self._backoff_base * (2 ** (attempt_number - 1)))
         raise ImmichError(
-            f"{method} {url} failed after {self._max_attempts} attempts: {last_error}"
+            f"{description} failed after {self._max_attempts} attempts: {last_error}"
         ) from last_error
 
     def get_me(self) -> dict:
@@ -104,12 +122,31 @@ class ImmichClient:
         data = self._send("POST", "/assets/bulk-upload-check", json=body).json()
         return data["results"][0]
 
-    def download_original(self, asset_id: str) -> bytes:
-        return self._send("GET", f"/assets/{asset_id}/original").content
+    def download_original(self, asset_id: str, dest: BinaryIO) -> str:
+        """Stream an asset's original file into dest, replacing any previous
+        contents, and return its base64 SHA-1 checksum."""
+        url = f"/assets/{asset_id}/original"
+        digest = hashlib.sha1()
+
+        def attempt() -> httpx.Response:
+            nonlocal digest
+            dest.seek(0)
+            dest.truncate()
+            digest = hashlib.sha1()
+            with self._client.stream("GET", url) as response:
+                if response.status_code == 200:
+                    for chunk in response.iter_bytes(_DOWNLOAD_CHUNK_SIZE):
+                        dest.write(chunk)
+                        digest.update(chunk)
+            return response
+
+        self._retry(f"GET {url}", attempt)
+        dest.flush()
+        return base64.b64encode(digest.digest()).decode()
 
     def upload_asset(
         self,
-        data: bytes,
+        data: BinaryIO,
         *,
         filename: str,
         file_created_at: str,
@@ -121,7 +158,9 @@ class ImmichClient:
             "fileCreatedAt": file_created_at,
             "fileModifiedAt": file_modified_at,
         }
-        return self._send("POST", "/assets", data=form, files=files).json()
+        return self._send(
+            "POST", "/assets", data=form, files=files, before_attempt=lambda: data.seek(0)
+        ).json()
 
     def add_to_album(self, album_id: str, asset_id: str) -> dict:
         body = {"ids": [asset_id]}
